@@ -41,6 +41,10 @@ INSTALLED_APPS = [
     'detection',
 ]
 
+AUTHENTICATION_BACKENDS = [
+    "detection.backends.EmailOrUsernameBackend",
+]
+
 MIDDLEWARE = [
     'django.middleware.security.SecurityMiddleware',
     'django.contrib.sessions.middleware.SessionMiddleware',
@@ -117,3 +121,17 @@ USE_TZ = True
 # https://docs.djangoproject.com/en/6.0/howto/static-files/
 
 STATIC_URL = 'static/'
+STATIC_ROOT = BASE_DIR / 'staticfiles'
+STATICFILES_DIRS = [BASE_DIR / 'detection' / 'assets']
+
+# Uploaded evidence is served through an authenticated view, not MEDIA_URL.
+MEDIA_ROOT = BASE_DIR / 'private_uploads'
+MAX_IMAGE_UPLOAD_SIZE = 10 * 1024 * 1024
+ALLOWED_IMAGE_EXTENSIONS = ('.jpg', '.jpeg', '.png')
+
+LOGIN_URL = 'login'
+LOGIN_REDIRECT_URL = 'dashboard'
+LOGOUT_REDIRECT_URL = 'home'
+
+# Configure a transactional mail service before enabling password reset in production.
+EMAIL_BACKEND = 'django.core.mail.backends.console.EmailBackend'
