@@ -121,7 +121,6 @@ USE_TZ = True
 
 STATIC_URL = 'static/'
 STATIC_ROOT = BASE_DIR / 'staticfiles'
-STATICFILES_DIRS = [BASE_DIR / 'detection' / 'assets']
 
 # Uploaded evidence is served through an authenticated view, not MEDIA_URL.
 MEDIA_ROOT = BASE_DIR / 'private_uploads'
