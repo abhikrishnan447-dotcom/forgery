@@ -2,7 +2,7 @@
 {% block title %}Analyze image · DOCTORED IMAGE{% endblock %}
 {% block content %}
 <div class="dashboard-page analyze-page">
-    <div class="page-title-row"><div><p class="section-kicker">IMAGE INTAKE</p><h1>Analyze an image</h1><p>Upload an image to create a private analysis record.</p></div><span class="engine-pill"><i></i> Model unavailable</span></div>
+    <div class="page-title-row"><div><p class="section-kicker">IMAGE INTAKE</p><h1>Analyze an image</h1><p>Upload an image to create a private analysis record.</p></div><span class="engine-pill"><i></i>{% if forgery_checkpoint_configured %}Checkpoint configured{% else %}Model unavailable{% endif %}</span></div>
     <div class="analyze-layout">
         <section class="content-panel upload-panel">
             <div class="panel-heading"><div><p class="section-kicker">UPLOAD YOUR IMAGE</p><h2>Choose image evidence</h2></div><span class="step-chip">STEP 01 <span>/ 03</span></span></div>

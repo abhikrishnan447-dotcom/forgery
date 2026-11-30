@@ -1,4 +1,5 @@
 {% extends 'base.html' %}
+{% load socialaccount %}
 {% block title %}Sign in · DOCTORED IMAGE{% endblock %}
 {% block content %}
 <section class="auth-page">
@@ -15,10 +16,14 @@
             <button class="button button-primary button-full" type="submit">Sign in <span aria-hidden="true">↗</span></button>
         </form>
         <div class="auth-divider"><span>SECURE SIGN IN</span></div>
+        {% if google_login_enabled %}
+        <form method="post" action="{% provider_login_url 'google' process='login' %}">{% csrf_token %}<button class="button button-google button-full" type="submit"><span class="google-g">G</span> Continue with Google</button></form>
+        {% else %}
         <button class="button button-google button-full" type="button" disabled aria-describedby="google-login-note"><span class="google-g">G</span> Continue with Google</button>
-        <p class="integration-note" id="google-login-note">Google sign-in is not configured for this Django project.</p>
+        <p class="integration-note" id="google-login-note">Google sign-in needs OAuth credentials in the local environment.</p>
+        {% endif %}
         <p class="auth-switch">New to DOCTORED IMAGE? <a href="{% url 'register' %}">Create an account</a></p>
-        <p class="auth-footnote"><span class="status-dot"></span> AI model status: unavailable in this build</p>
+        <p class="auth-footnote"><span class="status-dot"></span> {% if forgery_checkpoint_configured %}A trained model checkpoint is configured{% else %}AI model status: unavailable in this build{% endif %}</p>
     </div></div>
 </section>
 {% endblock %}

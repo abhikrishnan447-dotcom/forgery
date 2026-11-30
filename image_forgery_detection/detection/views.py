@@ -1,6 +1,7 @@
 from pathlib import Path
 import mimetypes
 
+from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth import authenticate, login as auth_login, logout as auth_logout
 from django.contrib.auth.decorators import login_required
@@ -19,6 +20,7 @@ from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.http import require_POST
 
 from .forms import ImageUploadForm, ProfileForm, RegistrationForm, analysis_upload_form_context
+from .ai.inference import run_analysis
 from .models import ImageAnalysis
 from .utils import build_analysis_pdf
 
@@ -63,7 +65,11 @@ def login_view(request):
         if not url_has_allowed_host_and_scheme(destination, allowed_hosts={request.get_host()}):
             destination = "dashboard"
         return redirect(destination)
-    return render(request, "auth/login.html", {"form": form})
+    return render(
+        request,
+        "auth/login.html",
+        {"form": form, "google_login_enabled": settings.GOOGLE_LOGIN_ENABLED},
+    )
 
 
 def register(request):
@@ -75,7 +81,11 @@ def register(request):
         auth_login(request, user, backend="detection.backends.EmailOrUsernameBackend")
         messages.success(request, "Your account is ready. Welcome to DOCTORED IMAGE.")
         return redirect("dashboard")
-    return render(request, "auth/register.html", {"form": form})
+    return render(
+        request,
+        "auth/register.html",
+        {"form": form, "google_login_enabled": settings.GOOGLE_LOGIN_ENABLED},
+    )
 
 
 @require_POST
@@ -119,10 +129,13 @@ def analyze(request):
             status=ImageAnalysis.Status.INCONCLUSIVE,
             model_available=False,
         )
-        messages.info(
-            request,
-            "Image saved. The trained detection model is not configured, so this result is inconclusive.",
-        )
+        run_analysis(analysis)
+        if not analysis.model_available:
+            messages.info(request, "Image saved. The trained detection model is unavailable, so this result is inconclusive.")
+        elif analysis.status == ImageAnalysis.Status.INCONCLUSIVE:
+            messages.info(request, "The model could not make a confident classification; review the inconclusive result.")
+        else:
+            messages.success(request, "Image analysis is complete. Review the result and its confidence score.")
         return redirect("analysis_result", pk=analysis.pk)
     return render(
         request,
@@ -233,11 +246,26 @@ def analysis_image(request, pk):
 
 
 @login_required
+def analysis_heatmap(request, pk):
+    analysis = get_object_or_404(ImageAnalysis, pk=pk, user=request.user)
+    if not analysis.heatmap:
+        raise Http404("No localization map is available for this analysis.")
+    try:
+        heatmap = analysis.heatmap.open("rb")
+    except (FileNotFoundError, OSError):
+        raise Http404("The localization map is no longer available.")
+    response = FileResponse(heatmap, content_type="image/png")
+    response["Cache-Control"] = "private, no-store"
+    return response
+
+
+@login_required
 def download_report(request, pk):
     analysis = get_object_or_404(ImageAnalysis, pk=pk, user=request.user)
     filename = f"doctored-image-report-{analysis.pk}.pdf"
     response = HttpResponse(build_analysis_pdf(analysis), content_type="application/pdf")
     response["Content-Disposition"] = f'attachment; filename="{filename}"'
+    response["Cache-Control"] = "private, no-store"
     return response
 
 

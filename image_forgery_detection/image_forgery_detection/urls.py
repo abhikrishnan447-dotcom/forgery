@@ -17,5 +17,6 @@ Including another URLconf
 from django.urls import path, include
 
 urlpatterns = [
+    path('accounts/', include('allauth.urls')),
     path('', include('detection.urls')),
 ]

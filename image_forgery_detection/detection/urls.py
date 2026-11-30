@@ -20,5 +20,6 @@ urlpatterns = [
     path("profile/", views.profile, name="profile"),
     path("analysis/<int:pk>/", views.analysis_result, name="analysis_result"),
     path("analysis/<int:pk>/image/", views.analysis_image, name="analysis_image"),
+    path("analysis/<int:pk>/heatmap/", views.analysis_heatmap, name="analysis_heatmap"),
     path("analysis/<int:pk>/report.pdf", views.download_report, name="download_report"),
 ]

@@ -8,6 +8,19 @@ def _pdf_text(value):
 
 def build_analysis_pdf(analysis):
     """Build a small dependency-free PDF with only stored, verified record data."""
+    if analysis.model_available:
+        model_status = f"Connected ({analysis.model_version or 'trained model'})"
+        confidence = (
+            f"{analysis.confidence_score:.1f}% calibrated class score"
+            if analysis.confidence_score is not None else "Not available"
+        )
+        forgery_type = analysis.get_forgery_type_display() or "Not available"
+        localization = "Generated; view overlay in the private app" if analysis.heatmap else "No thresholded map generated"
+    else:
+        model_status = "Not configured"
+        confidence = "Not available"
+        forgery_type = "Not available"
+        localization = "Not available"
     lines = [
         ("DOCTORED IMAGE", 19),
         ("Image analysis report", 12),
@@ -18,14 +31,21 @@ def build_analysis_pdf(analysis):
         (f"File size: {analysis.file_size / (1024 * 1024):.2f} MB", 10),
         (f"Classification: {analysis.get_status_display()}", 11),
         ("", 10),
-        ("Model status: Not configured", 10),
-        ("Confidence: Not available", 10),
-        ("Forgery type: Not available", 10),
-        ("Localization / heatmap: Not available", 10),
+        (f"Model status: {model_status}", 10),
+        (f"Confidence: {confidence}", 10),
+        (f"Forgery type: {forgery_type}", 10),
+        (f"Localization / heatmap: {localization}", 10),
         ("", 10),
-        ("No authenticity prediction was generated for this image.", 10),
-        ("A trained image forgery detection model is not connected.", 10),
     ]
+    if not analysis.model_available:
+        lines.extend([
+            ("No authenticity prediction was generated for this image.", 10),
+            ("A trained image forgery detection model is not connected.", 10),
+        ])
+    elif analysis.status == "inconclusive":
+        lines.append(("The top class score did not meet its validation-selected threshold.", 10))
+    else:
+        lines.append(("Model confidence is not a guarantee of prediction correctness.", 10))
     content = ["BT\n48 746 Td\n"]
     first = True
     for text, size in lines:

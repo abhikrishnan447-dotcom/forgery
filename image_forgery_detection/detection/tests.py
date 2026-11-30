@@ -44,6 +44,13 @@ class FrontendFlowTests(TestCase):
         self.assertEqual(favicon["Content-Type"], "image/png")
         favicon.close()
 
+    def test_google_login_is_explicitly_disabled_without_oauth_configuration(self):
+        with override_settings(GOOGLE_LOGIN_ENABLED=False):
+            response = Client().get(reverse("login"))
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Google sign-in needs OAuth credentials")
+        self.assertContains(response, 'button-google button-full" type="button" disabled')
+
     def test_private_pages_require_authentication(self):
         self.client.logout()
         for name in ("dashboard", "analyze", "history", "reports", "profile"):
@@ -102,7 +109,7 @@ class FrontendFlowTests(TestCase):
         result = self.client.get(reverse("analysis_result", args=[analysis.pk]))
         self.assertEqual(result.status_code, 200)
         self.assertContains(result, "Inconclusive")
-        self.assertContains(result, "Confidence score")
+        self.assertContains(result, "Model confidence")
         self.assertContains(result, "Not available")
 
         image_response = self.client.get(reverse("analysis_image", args=[analysis.pk]))
@@ -114,8 +121,51 @@ class FrontendFlowTests(TestCase):
         report = self.client.get(reverse("download_report", args=[analysis.pk]))
         self.assertEqual(report.status_code, 200)
         self.assertEqual(report["Content-Type"], "application/pdf")
+        self.assertIn("private", report["Cache-Control"])
         self.assertTrue(report.content.startswith(b"%PDF-1.4"))
         self.assertIn(b"Not configured", report.content)
+
+    def test_model_result_and_localization_outputs_are_private_and_reported(self):
+        analysis = ImageAnalysis.objects.create(
+            user=self.user,
+            image=self.png_upload("forged-evidence.png"),
+            original_filename="forged-evidence.png",
+            file_size=24,
+            status=ImageAnalysis.Status.FORGED,
+            model_available=True,
+            forgery_type=ImageAnalysis.ForgeryType.COPY_MOVE,
+            confidence_score=96.4,
+            model_version="doctored-image-v1-test",
+        )
+        analysis.heatmap.save("localization.png", self.png_upload("localization.png"), save=True)
+
+        result = self.client.get(reverse("analysis_result", args=[analysis.pk]))
+        self.assertEqual(result.status_code, 200)
+        self.assertContains(result, "Forged image predicted")
+        self.assertContains(result, "96.4%")
+        self.assertContains(result, "Copy-move")
+        self.assertContains(result, reverse("analysis_heatmap", args=[analysis.pk]))
+
+        heatmap = self.client.get(reverse("analysis_heatmap", args=[analysis.pk]))
+        self.assertEqual(heatmap.status_code, 200)
+        self.assertEqual(heatmap["Content-Type"], "image/png")
+        self.assertIn("private", heatmap["Cache-Control"])
+        heatmap.close()
+
+        report = self.client.get(reverse("download_report", args=[analysis.pk]))
+        self.assertEqual(report.status_code, 200)
+        self.assertIn(b"96.4% calibrated class score", report.content)
+        self.assertIn(b"Copy-move", report.content)
+        self.assertIn(b"Generated; view overlay", report.content)
+
+        other_user = User.objects.create_user(
+            username="heatmap-owner@example.com",
+            email="heatmap-owner@example.com",
+            password="Saffron!River9928",
+        )
+        other_client = Client()
+        other_client.force_login(other_user)
+        self.assertEqual(other_client.get(reverse("analysis_heatmap", args=[analysis.pk])).status_code, 404)
 
     def test_analysis_records_are_private_to_the_owner(self):
         analysis = ImageAnalysis.objects.create(

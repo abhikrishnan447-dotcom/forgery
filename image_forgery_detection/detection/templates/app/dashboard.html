@@ -3,12 +3,12 @@
 {% block content %}
 <div class="dashboard-page">
     <div class="dashboard-welcome"><div><p class="section-kicker">YOUR FORENSIC WORKSPACE</p><h1>Welcome to <span>DOCTORED IMAGE</span></h1><p>Your private space to upload images and keep their review records in one place.</p></div><a class="button button-primary" href="{% url 'analyze' %}">Analyze an image <span>↗</span></a></div>
-    <div class="engine-banner"><span class="engine-banner-symbol">i</span><div><strong>AI detection model unavailable</strong><p>New uploads are stored securely and marked Inconclusive until a trained model is connected.</p></div><a href="{% url 'about' %}">About model status →</a></div>
+    {% if not forgery_checkpoint_configured %}<div class="engine-banner"><span class="engine-banner-symbol">i</span><div><strong>AI detection model unavailable</strong><p>New uploads are stored securely and marked Inconclusive until a trained model checkpoint is configured.</p></div><a href="{% url 'about' %}">About model status →</a></div>{% endif %}
     <section class="stats-grid" aria-label="Your image analysis statistics">
         <article class="stat-card"><span class="stat-label">TOTAL IMAGES ANALYZED</span><span class="stat-value">{{ stats.total }}</span><span class="stat-foot"><span class="stat-icon stat-icon-blue">▧</span> Saved to your account</span></article>
         <article class="stat-card"><span class="stat-label">ORIGINAL IMAGES</span><span class="stat-value">{{ stats.original }}</span><span class="stat-foot"><span class="stat-icon stat-icon-green">✓</span> Verified by model</span></article>
         <article class="stat-card"><span class="stat-label">FORGED IMAGES</span><span class="stat-value">{{ stats.forged }}</span><span class="stat-foot"><span class="stat-icon stat-icon-peach">⌗</span> Flagged by model</span></article>
-        <article class="stat-card"><span class="stat-label">INCONCLUSIVE</span><span class="stat-value">{{ stats.inconclusive }}</span><span class="stat-foot"><span class="stat-icon stat-icon-cream">◷</span> Model unavailable</span></article>
+        <article class="stat-card"><span class="stat-label">INCONCLUSIVE</span><span class="stat-value">{{ stats.inconclusive }}</span><span class="stat-foot"><span class="stat-icon stat-icon-cream">◷</span> Needs review</span></article>
     </section>
     <section class="content-panel recent-panel">
         <div class="panel-heading"><div><p class="section-kicker">YOUR LATEST RECORDS</p><h2>Recent analyses</h2></div><a class="arrow-link" href="{% url 'history' %}">View history <span>→</span></a></div>

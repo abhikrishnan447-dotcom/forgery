@@ -38,10 +38,15 @@ INSTALLED_APPS = [
     'django.contrib.messages',
     'django.contrib.staticfiles',
     'detection',
+    'allauth',
+    'allauth.account',
+    'allauth.socialaccount',
+    'allauth.socialaccount.providers.google',
 ]
 
 AUTHENTICATION_BACKENDS = [
     "detection.backends.EmailOrUsernameBackend",
+    "allauth.account.auth_backends.AuthenticationBackend",
 ]
 
 MIDDLEWARE = [
@@ -50,6 +55,7 @@ MIDDLEWARE = [
     'django.middleware.common.CommonMiddleware',
     'django.middleware.csrf.CsrfViewMiddleware',
     'django.contrib.auth.middleware.AuthenticationMiddleware',
+    'allauth.account.middleware.AccountMiddleware',
     'django.contrib.messages.middleware.MessageMiddleware',
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
 ]
@@ -66,6 +72,7 @@ TEMPLATES = [
                 'django.template.context_processors.request',
                 'django.contrib.auth.context_processors.auth',
                 'django.contrib.messages.context_processors.messages',
+                'detection.context_processors.integration_status',
             ],
         },
     },
@@ -127,9 +134,33 @@ MEDIA_ROOT = BASE_DIR / 'private_uploads'
 MAX_IMAGE_UPLOAD_SIZE = 10 * 1024 * 1024
 ALLOWED_IMAGE_EXTENSIONS = ('.jpg', '.jpeg', '.png')
 
+# Model weights stay outside Git and are enabled only after training completes.
+FORGERY_MODEL_PATH = Path(os.environ.get(
+    'FORGERY_MODEL_PATH', BASE_DIR / 'trained_models' / 'doctored-image' / 'forgery_model.pt'
+))
+FORGERY_MODEL_DEVICE = os.environ.get('FORGERY_MODEL_DEVICE', 'auto').strip().lower()
+if FORGERY_MODEL_DEVICE not in {'auto', 'cpu', 'cuda'}:
+    FORGERY_MODEL_DEVICE = 'auto'
+
 LOGIN_URL = 'login'
 LOGIN_REDIRECT_URL = 'dashboard'
 LOGOUT_REDIRECT_URL = 'home'
+
+# Keep OAuth credentials in environment variables; never commit them.
+GOOGLE_OAUTH_CLIENT_ID = os.environ.get('GOOGLE_OAUTH_CLIENT_ID', '').strip()
+GOOGLE_OAUTH_CLIENT_SECRET = os.environ.get('GOOGLE_OAUTH_CLIENT_SECRET', '').strip()
+GOOGLE_LOGIN_ENABLED = bool(GOOGLE_OAUTH_CLIENT_ID and GOOGLE_OAUTH_CLIENT_SECRET)
+SOCIALACCOUNT_PROVIDERS = {
+    'google': {
+        'SCOPE': ['profile', 'email'],
+    },
+}
+if GOOGLE_LOGIN_ENABLED:
+    SOCIALACCOUNT_PROVIDERS['google']['APPS'] = [{
+        'client_id': GOOGLE_OAUTH_CLIENT_ID,
+        'secret': GOOGLE_OAUTH_CLIENT_SECRET,
+        'key': '',
+    }]
 
 # Configure a transactional mail service before enabling password reset in production.
 EMAIL_BACKEND = 'django.core.mail.backends.console.EmailBackend'
