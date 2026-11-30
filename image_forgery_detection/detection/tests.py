@@ -1,5 +1,8 @@
 from io import BytesIO
+import csv
+from pathlib import Path
 import tempfile
+import zipfile
 
 from django.contrib.auth import get_user_model
 from django.test import Client, TestCase, override_settings
@@ -8,6 +11,8 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 from PIL import Image
 
 from .models import ImageAnalysis
+from .ai.prepare_defacto_copymove import build_manifest
+from .ai.extract_defacto_copymove_sources import extract_sources
 
 User = get_user_model()
 
@@ -50,6 +55,86 @@ class FrontendFlowTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "Google sign-in needs OAuth credentials")
         self.assertContains(response, 'button-google button-full" type="button" disabled')
+
+    def test_defacto_copymove_manifest_builder_uses_source_list_without_scanning_graphs(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            images_root = root / "copymove_img"
+            annotations_root = root / "copymove_annotations"
+            coco_root = root / "dataset"
+            image_dir = images_root / "img"
+            mask_dir = annotations_root / "probe_mask"
+            original_dir = coco_root / "MSCOCO" / "images" / "train2017"
+            for directory in (image_dir, mask_dir, original_dir):
+                directory.mkdir(parents=True, exist_ok=True)
+
+            stem = "0_000000000071"
+            (image_dir / f"{stem}.tif").write_bytes(b"forged-image-placeholder")
+            (mask_dir / f"{stem}.jpg").write_bytes(b"probe-mask-placeholder")
+            (original_dir / "000000000071.jpg").write_bytes(b"original-image-placeholder")
+            source_list = root / "sources.csv"
+            with source_list.open("w", encoding="utf-8", newline="") as destination:
+                writer = csv.DictWriter(
+                    destination,
+                    fieldnames=["image_id", "filename", "coco_relative_path", "graph_stems", "copy_move_samples", "missing"],
+                )
+                writer.writeheader()
+                writer.writerow({
+                    "image_id": "000000000071",
+                    "filename": "000000000071.jpg",
+                    "coco_relative_path": "MSCOCO/images/train2017/000000000071.jpg",
+                    "graph_stems": stem,
+                    "copy_move_samples": 1,
+                    "missing": False,
+                })
+            manifest_path = root / "manifest.csv"
+
+            originals, forged, written = build_manifest(
+                images_root, annotations_root, coco_root, source_list, manifest_path
+            )
+
+            with written.open("r", encoding="utf-8", newline="") as source:
+                rows = list(csv.DictReader(source))
+            self.assertEqual(originals, 1)
+            self.assertEqual(forged, 1)
+            self.assertEqual([row["label"] for row in rows], ["original", "copy_move"])
+            self.assertEqual({row["source_group"] for row in rows}, {"000000000071"})
+            self.assertEqual(rows[0]["mask_path"], "")
+            mask_path = Path(rows[1]["mask_path"])
+            self.assertEqual(mask_path.parent.name, "probe_mask")
+            self.assertEqual(mask_path.name, f"{stem}.jpg")
+
+    def test_defacto_copymove_source_extractor_writes_only_listed_files(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            archive_path = root / "train2017.zip"
+            source_list = root / "sources.csv"
+            output_root = root / "output"
+            with zipfile.ZipFile(archive_path, "w") as archive:
+                archive.writestr("train2017/000000000071.jpg", b"selected-original")
+                archive.writestr("train2017/000000000072.jpg", b"unlisted-original")
+            with source_list.open("w", encoding="utf-8", newline="") as destination:
+                writer = csv.DictWriter(
+                    destination,
+                    fieldnames=["image_id", "filename", "coco_relative_path", "copy_move_samples", "missing"],
+                )
+                writer.writeheader()
+                writer.writerow({
+                    "image_id": "000000000071",
+                    "filename": "000000000071.jpg",
+                    "coco_relative_path": "MSCOCO/images/train2017/000000000071.jpg",
+                    "copy_move_samples": 1,
+                    "missing": True,
+                })
+
+            count, extracted_bytes, _ = extract_sources(archive_path, source_list, output_root)
+
+            selected = output_root / "MSCOCO" / "images" / "train2017" / "000000000071.jpg"
+            unlisted = output_root / "MSCOCO" / "images" / "train2017" / "000000000072.jpg"
+            self.assertEqual(count, 1)
+            self.assertEqual(extracted_bytes, len(b"selected-original"))
+            self.assertEqual(selected.read_bytes(), b"selected-original")
+            self.assertFalse(unlisted.exists())
 
     def test_private_pages_require_authentication(self):
         self.client.logout()

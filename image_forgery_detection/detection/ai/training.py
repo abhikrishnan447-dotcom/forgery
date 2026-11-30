@@ -23,15 +23,15 @@ def multitask_loss(outputs, labels, masks, class_weights=None):
     return classification_loss + 0.6 * (bce + dice_loss.mean())
 
 
-def _classification_metrics(logits, targets, temperature=1.0):
+def _classification_metrics(logits, targets, temperature=1.0, class_names=CLASS_NAMES):
     probabilities = torch.softmax(logits / max(float(temperature), 1e-4), dim=1)
     confidence, predictions = probabilities.max(dim=1)
-    confusion = torch.zeros((len(CLASS_NAMES), len(CLASS_NAMES)), dtype=torch.long)
+    confusion = torch.zeros((len(class_names), len(class_names)), dtype=torch.long)
     for actual, predicted in zip(targets.tolist(), predictions.tolist()):
         confusion[actual, predicted] += 1
     f1_scores = []
     per_class = {}
-    for index, name in enumerate(CLASS_NAMES):
+    for index, name in enumerate(class_names):
         true_positive = int(confusion[index, index])
         false_positive = int(confusion[:, index].sum()) - true_positive
         false_negative = int(confusion[index, :].sum()) - true_positive
@@ -40,7 +40,7 @@ def _classification_metrics(logits, targets, temperature=1.0):
         f1 = 2 * precision * recall / max(precision + recall, 1e-12)
         f1_scores.append(f1)
         per_class[name] = {"precision": precision, "recall": recall, "f1": f1}
-    one_hot = F.one_hot(targets, num_classes=len(CLASS_NAMES)).float()
+    one_hot = F.one_hot(targets, num_classes=len(class_names)).float()
     brier_score = float(((probabilities - one_hot) ** 2).sum(dim=1).mean())
     calibration_error = 0.0
     for lower in torch.linspace(0, 0.9, 10):
@@ -62,13 +62,13 @@ def _classification_metrics(logits, targets, temperature=1.0):
     }
 
 
-def choose_confidence_thresholds(logits, targets, temperature, minimum_precision=0.90):
+def choose_confidence_thresholds(logits, targets, temperature, minimum_precision=0.90, class_names=CLASS_NAMES):
     """Pick per-predicted-class cutoffs on validation data; impossible targets abstain."""
     probabilities = torch.softmax(logits / max(float(temperature), 1e-4), dim=1)
     confidence, predictions = probabilities.max(dim=1)
     correct = predictions.eq(targets)
     cutoffs = {}
-    for class_index, class_name in enumerate(CLASS_NAMES):
+    for class_index, class_name in enumerate(class_names):
         predicted_as_class = predictions.eq(class_index)
         class_confidence = confidence[predicted_as_class]
         class_correct = correct[predicted_as_class]
@@ -84,11 +84,11 @@ def choose_confidence_thresholds(logits, targets, temperature, minimum_precision
     return cutoffs
 
 
-def selective_metrics(logits, targets, temperature, confidence_thresholds):
+def selective_metrics(logits, targets, temperature, confidence_thresholds, class_names=CLASS_NAMES):
     probabilities = torch.softmax(logits / max(float(temperature), 1e-4), dim=1)
     confidence, predictions = probabilities.max(dim=1)
     thresholds = torch.tensor(
-        [confidence_thresholds[name] for name in CLASS_NAMES], dtype=confidence.dtype
+        [confidence_thresholds[name] for name in class_names], dtype=confidence.dtype
     )[predictions]
     accepted = confidence >= thresholds
     count = int(accepted.sum())
@@ -127,7 +127,7 @@ def _mask_scores(counts):
 
 
 @torch.no_grad()
-def evaluate(model, loader, device, thresholds=None, temperature=1.0):
+def evaluate(model, loader, device, thresholds=None, temperature=1.0, class_names=CLASS_NAMES):
     thresholds = thresholds or [0.5]
     model.eval()
     logits_batches = []
@@ -145,7 +145,7 @@ def evaluate(model, loader, device, thresholds=None, temperature=1.0):
             mask_counts[threshold] = tuple(left + right for left, right in zip(mask_counts[threshold], values))
     logits = torch.cat(logits_batches)
     targets = torch.cat(target_batches)
-    classification = _classification_metrics(logits, targets, temperature=temperature)
+    classification = _classification_metrics(logits, targets, temperature=temperature, class_names=class_names)
     classification["localization"] = _mask_scores(mask_counts)
     return classification
 

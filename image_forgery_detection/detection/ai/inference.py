@@ -52,7 +52,13 @@ def _load_model():
         checkpoint = torch.load(path, map_location=device, weights_only=True)
         if checkpoint.get("architecture") != "MultiTaskForensicsNet-v1":
             raise ValueError("Unsupported model architecture.")
-        if checkpoint.get("class_names") != list(CLASS_NAMES):
+        class_names = tuple(checkpoint.get("class_names", ()))
+        if (
+            len(class_names) < 2
+            or len(set(class_names)) != len(class_names)
+            or any(name not in CLASS_NAMES for name in class_names)
+            or "original" not in class_names
+        ):
             raise ValueError("Checkpoint classes do not match this application.")
         image_size = int(checkpoint.get("image_size", 0))
         if image_size < 128 or image_size > 2048:
@@ -62,14 +68,15 @@ def _load_model():
         if temperature <= 0 or not 0 <= mask_threshold <= 1:
             raise ValueError("Checkpoint calibration metadata is invalid.")
         thresholds = checkpoint.get("confidence_thresholds", {})
-        if any(name not in thresholds for name in CLASS_NAMES):
+        if any(name not in thresholds for name in class_names):
             raise ValueError("Checkpoint is missing calibrated class thresholds.")
-        model = MultiTaskForensicsNet()
+        model = MultiTaskForensicsNet(num_classes=len(class_names))
         model.load_state_dict(checkpoint["state_dict"], strict=True)
         model.to(device)
         model.eval()
         _MODEL_CACHE = (signature, model, torch, device, image_size, temperature,
-                        float(mask_threshold), thresholds, str(checkpoint.get("model_version", "trained-model")))
+                        float(mask_threshold), thresholds, str(checkpoint.get("model_version", "trained-model")),
+                        class_names)
         return _MODEL_CACHE[1:]
 
 
@@ -133,7 +140,7 @@ def run_analysis(analysis):
     if loaded is None:
         return _mark_unavailable(analysis)
 
-    model, torch, device, image_size, temperature, mask_threshold, confidence_thresholds, model_version = loaded
+    model, torch, device, image_size, temperature, mask_threshold, confidence_thresholds, model_version, class_names = loaded
     try:
         import numpy as np
 
@@ -153,7 +160,7 @@ def run_analysis(analysis):
             confidence, predicted_index = probabilities.max(dim=0)
             mask_probabilities = torch.sigmoid(outputs["mask_logits"])[0, 0].cpu().numpy()
 
-        predicted_name = CLASS_NAMES[int(predicted_index)]
+        predicted_name = class_names[int(predicted_index)]
         confidence_value = float(confidence) * 100
         accepted = float(confidence) >= float(confidence_thresholds[predicted_name])
         analysis.model_available = True

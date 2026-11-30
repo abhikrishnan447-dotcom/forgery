@@ -139,19 +139,22 @@ def _letterbox(image, size, resample):
 
 
 class ForensicsDataset(Dataset):
-    def __init__(self, rows, root, split="train", image_size=384, augment=False):
+    def __init__(self, rows, root, split="train", image_size=384, augment=False, class_names=CLASS_NAMES):
         if split not in VALID_SPLITS:
             raise ValueError(f"Unsupported split: {split}")
+        self.class_names = tuple(class_names)
+        if len(self.class_names) < 2 or any(name not in CLASS_NAMES for name in self.class_names):
+            raise ValueError("At least two supported model classes are required.")
         self.rows = [row for row in rows if row["split"] == split]
         self.root = Path(root)
         self.image_size = image_size
         self.augment = augment
 
     @classmethod
-    def for_split(cls, rows, root, split, image_size=512, augment=False):
+    def for_split(cls, rows, root, split, image_size=512, augment=False, class_names=CLASS_NAMES):
         if split not in VALID_SPLITS:
             raise ValueError(f"Unsupported split: {split}")
-        return cls(rows, root, split=split, image_size=image_size, augment=augment)
+        return cls(rows, root, split=split, image_size=image_size, augment=augment, class_names=class_names)
 
     def __len__(self):
         return len(self.rows)
@@ -199,7 +202,10 @@ class ForensicsDataset(Dataset):
         mask_array = (np.asarray(mask, dtype=np.uint8) > 0).astype(np.float32)
         image_tensor = torch.from_numpy(rgb.transpose(2, 0, 1).copy())
         mask_tensor = torch.from_numpy(mask_array[None, ...].copy())
-        label = LABEL_TO_INDEX[row["label"]]
+        try:
+            label = self.class_names.index(row["label"])
+        except ValueError as error:
+            raise ValueError(f"Label {row['label']} is not enabled for this training run.") from error
         return image_tensor, torch.tensor(label, dtype=torch.long), mask_tensor
 
 
