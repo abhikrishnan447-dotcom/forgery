@@ -141,6 +141,11 @@ FORGERY_MODEL_PATH = Path(os.environ.get(
 FORGERY_MODEL_DEVICE = os.environ.get('FORGERY_MODEL_DEVICE', 'auto').strip().lower()
 if FORGERY_MODEL_DEVICE not in {'auto', 'cpu', 'cuda'}:
     FORGERY_MODEL_DEVICE = 'auto'
+CASIA_MOBILENETV2_MODEL_PATH = Path(os.environ.get(
+    'CASIA_MOBILENETV2_MODEL_PATH', BASE_DIR / 'trained_models' / 'casia1-mobilenetv2' / 'best_model.pt'
+))
+# Opt-in only: no joint CASIA + CoMoFoD model is used unless explicitly configured.
+JOINT_FORGERY_MODEL_PATH = os.environ.get('JOINT_FORGERY_MODEL_PATH', '').strip()
 
 LOGIN_URL = 'login'
 LOGIN_REDIRECT_URL = 'dashboard'

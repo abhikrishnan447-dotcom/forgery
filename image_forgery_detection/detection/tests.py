@@ -1,7 +1,9 @@
 from io import BytesIO
+from pathlib import Path
 import tempfile
 
 from django.contrib.auth import get_user_model
+from django.conf import settings
 from django.test import Client, TestCase, override_settings
 from django.urls import reverse
 from django.core.files.uploadedfile import SimpleUploadedFile
@@ -100,7 +102,11 @@ class FrontendFlowTests(TestCase):
         response = self.client.get(reverse("analyze"))
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "Max 10 MB")
-        response = self.client.post(reverse("analyze"), {"image": self.png_upload()})
+        with override_settings(
+            CASIA_MOBILENETV2_MODEL_PATH=Path(self.media.name) / "missing-casia.pt",
+            FORGERY_MODEL_PATH=Path(self.media.name) / "missing-legacy.pt",
+        ):
+            response = self.client.post(reverse("analyze"), {"image": self.png_upload()})
         self.assertEqual(response.status_code, 302)
         analysis = ImageAnalysis.objects.get(user=self.user)
         self.assertEqual(analysis.status, ImageAnalysis.Status.INCONCLUSIVE)
@@ -124,6 +130,70 @@ class FrontendFlowTests(TestCase):
         self.assertIn("private", report["Cache-Control"])
         self.assertTrue(report.content.startswith(b"%PDF-1.4"))
         self.assertIn(b"Not configured", report.content)
+
+    def test_casia_binary_checkpoint_integrates_with_upload_result_and_pdf(self):
+        checkpoint = Path(settings.CASIA_MOBILENETV2_MODEL_PATH)
+        if not checkpoint.is_absolute():
+            checkpoint = settings.BASE_DIR / checkpoint
+        if not checkpoint.is_file():
+            self.skipTest("CASIA MobileNetV2 checkpoint is not present in this checkout.")
+
+        response = self.client.post(reverse("analyze"), {"image": self.png_upload("casia-check.png")})
+        self.assertEqual(response.status_code, 302)
+        analysis = ImageAnalysis.objects.get(user=self.user, original_filename="casia-check.png")
+        self.assertTrue(analysis.model_available)
+        self.assertIn(analysis.status, {ImageAnalysis.Status.ORIGINAL, ImageAnalysis.Status.FORGED})
+        self.assertIsNotNone(analysis.confidence_score)
+        self.assertTrue(analysis.model_version.startswith("casia1-mobilenetv2"))
+        self.assertEqual(analysis.forgery_type, "")
+        self.assertFalse(analysis.heatmap)
+
+        result = self.client.get(reverse("analysis_result", args=[analysis.pk]))
+        self.assertEqual(result.status_code, 200)
+        self.assertContains(result, "Genuine image predicted" if analysis.status == ImageAnalysis.Status.ORIGINAL else "Forged image predicted")
+        self.assertContains(result, "Raw softmax class score")
+        self.assertContains(result, "CASIA 1.0 Gt masks were unavailable")
+        report = self.client.get(reverse("download_report", args=[analysis.pk]))
+        self.assertEqual(report.status_code, 200)
+        self.assertIn(b"raw softmax class score", report.content)
+        self.assertIn(b"Classification: Genuine" if analysis.status == ImageAnalysis.Status.ORIGINAL else b"Classification: Forged", report.content)
+        self.assertIn(b"Not trained: CASIA 1.0 Gt masks unavailable", report.content)
+
+    def test_joint_checkpoint_is_opt_in_and_integrates_with_upload_result_and_pdf(self):
+        checkpoint = settings.BASE_DIR / "trained_models" / "casia-comofod-joint-compact-v2" / "best_model.pt"
+        if not checkpoint.is_file():
+            self.skipTest("Joint CASIA + CoMoFoD checkpoint is not present in this checkout.")
+
+        with override_settings(
+            JOINT_FORGERY_MODEL_PATH=checkpoint,
+            FORGERY_MODEL_DEVICE="cpu",
+            CASIA_MOBILENETV2_MODEL_PATH=Path(self.media.name) / "missing-casia.pt",
+            FORGERY_MODEL_PATH=Path(self.media.name) / "missing-legacy.pt",
+        ):
+            response = self.client.post(reverse("analyze"), {"image": self.png_upload("joint-check.png")})
+            self.assertEqual(response.status_code, 302)
+            analysis = ImageAnalysis.objects.get(user=self.user, original_filename="joint-check.png")
+            self.assertTrue(analysis.model_available)
+            self.assertIn(analysis.status, {ImageAnalysis.Status.ORIGINAL, ImageAnalysis.Status.FORGED})
+            self.assertIsNotNone(analysis.confidence_score)
+            self.assertTrue(analysis.model_version.startswith("casia1-comofod-mobilenetv2"))
+            self.assertEqual(analysis.forgery_type, "")
+
+            result = self.client.get(reverse("analysis_result", args=[analysis.pk]))
+            self.assertEqual(result.status_code, 200)
+            self.assertContains(result, "raw model score is not calibrated")
+            if analysis.heatmap:
+                self.assertContains(result, "Model-highlighted region")
+            else:
+                self.assertContains(result, "optional CASIA + CoMoFoD model has a localization head")
+
+            report = self.client.get(reverse("download_report", args=[analysis.pk]))
+            self.assertEqual(report.status_code, 200)
+            self.assertIn(b"raw softmax class score", report.content)
+            if analysis.heatmap:
+                self.assertIn(b"Generated at default 0.5 threshold", report.content)
+            else:
+                self.assertIn(b"No mask pixels passed the default 0.5 threshold", report.content)
 
     def test_model_result_and_localization_outputs_are_private_and_reported(self):
         analysis = ImageAnalysis.objects.create(

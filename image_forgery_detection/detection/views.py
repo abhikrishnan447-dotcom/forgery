@@ -225,6 +225,10 @@ def analysis_result(request, pk):
             "dashboard_layout": True,
             "active_page": "history",
             "analysis": analysis,
+            "binary_classifier": analysis.model_version.startswith((
+                "casia1-mobilenetv2", "casia1-comofod-mobilenetv2"
+            )),
+            "joint_localizer": analysis.model_version.startswith("casia1-comofod-mobilenetv2"),
             "image_format": Path(analysis.original_filename).suffix.upper().lstrip("."),
         },
     )

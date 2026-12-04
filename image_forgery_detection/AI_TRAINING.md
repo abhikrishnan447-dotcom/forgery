@@ -1,5 +1,10 @@
 # AI training and GPU setup
 
+The CASIA 1.0 MobileNetV2 preparation, training, evaluation, and Django upload
+workflow is documented in [CASIA1_TRAINING.md](CASIA1_TRAINING.md).
+The separate CASIA + CoMoFoD binary/localization experiment is documented in
+[CASIA_COMOFOD_TRAINING.md](CASIA_COMOFOD_TRAINING.md).
+
 The Django integration is ready to load a locally trained checkpoint. No model
 weights or dataset are included in this repository. Until a checkpoint exists,
 uploads remain **Inconclusive** and no confidence, forgery type, or heatmap is

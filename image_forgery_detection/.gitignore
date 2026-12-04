@@ -3,6 +3,8 @@ __pycache__/
 venv/
 .venv/
 .venv-ml/
+.venv-casia/
+.torch-cache/
 db.sqlite3
 private_uploads/
 staticfiles/

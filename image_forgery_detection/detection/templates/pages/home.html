@@ -20,7 +20,7 @@
             <div class="evidence-card">
                 <div class="evidence-card-head"><span>FORENSIC WORKSPACE</span><span class="evidence-index">01 / 03</span></div>
                 <div class="evidence-logo-frame"><img src="{% load static %}{% static 'images/neon-forensic-shield-logo.png' %}" alt="Neon blue forensic shield examining an image" class="evidence-logo"><span class="evidence-frame-corner corner-tl"></span><span class="evidence-frame-corner corner-br"></span></div>
-                <div class="evidence-card-foot"><div><small>ANALYSIS ENGINE</small><strong><i class="status-dot"></i> Awaiting model setup</strong></div><span class="evidence-shield">⌁</span></div>
+                <div class="evidence-card-foot"><div><small>ANALYSIS ENGINE</small><strong><i class="status-dot"></i> {% if forgery_checkpoint_configured %}Trained checkpoint configured{% else %}Awaiting model setup{% endif %}</strong></div><span class="evidence-shield">⌁</span></div>
             </div>
             <div class="floating-note note-classification"><span class="note-icon">◈</span><span><small>CLASSIFICATION</small><strong>Ready to review</strong></span></div>
             <div class="floating-note note-localization"><span class="localization-rings">◎</span><span><small>LOCALIZATION</small><strong>Model dependent</strong></span></div>

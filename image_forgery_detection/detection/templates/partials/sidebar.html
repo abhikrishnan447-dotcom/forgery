@@ -12,6 +12,6 @@
         <a class="sidebar-link{% if active_page == 'profile' %} is-active{% endif %}" href="{% url 'profile' %}"><span class="nav-icon">◎</span>Profile</a>
         <form method="post" action="{% url 'logout' %}" class="sidebar-logout">{% csrf_token %}<button class="sidebar-link" type="submit"><span class="nav-icon">↗</span>Log out</button></form>
     </nav>
-    <div class="sidebar-note"><span class="status-dot"></span><div><strong>Analysis engine</strong><small>Awaiting model setup</small></div></div>
+    <div class="sidebar-note"><span class="status-dot"></span><div><strong>Analysis engine</strong><small>{% if forgery_checkpoint_configured %}Checkpoint configured{% else %}Awaiting model setup{% endif %}</small></div></div>
     <a class="sidebar-back" href="{% url 'home' %}">← Back to website</a>
 </aside>

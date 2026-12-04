@@ -8,14 +8,29 @@ def _pdf_text(value):
 
 def build_analysis_pdf(analysis):
     """Build a small dependency-free PDF with only stored, verified record data."""
+    joint_localizer = analysis.model_version.startswith("casia1-comofod-mobilenetv2")
+    binary_classifier = analysis.model_version.startswith((
+        "casia1-mobilenetv2", "casia1-comofod-mobilenetv2"
+    ))
     if analysis.model_available:
         model_status = f"Connected ({analysis.model_version or 'trained model'})"
-        confidence = (
-            f"{analysis.confidence_score:.1f}% calibrated class score"
-            if analysis.confidence_score is not None else "Not available"
-        )
-        forgery_type = analysis.get_forgery_type_display() or "Not available"
-        localization = "Generated; view overlay in the private app" if analysis.heatmap else "No thresholded map generated"
+        if binary_classifier:
+            confidence = f"{analysis.confidence_score:.1f}% raw softmax class score" if analysis.confidence_score is not None else "Not available"
+            forgery_type = analysis.get_forgery_type_display() or "Not predicted by binary classifier"
+            if joint_localizer:
+                localization = (
+                    "Generated at default 0.5 threshold; view overlay in the private app"
+                    if analysis.heatmap else "No mask pixels passed the default 0.5 threshold"
+                )
+            else:
+                localization = "Not trained: CASIA 1.0 Gt masks unavailable"
+        else:
+            confidence = (
+                f"{analysis.confidence_score:.1f}% calibrated class score"
+                if analysis.confidence_score is not None else "Not available"
+            )
+            forgery_type = analysis.get_forgery_type_display() or "Not available"
+            localization = "Generated; view overlay in the private app" if analysis.heatmap else "No thresholded map generated"
     else:
         model_status = "Not configured"
         confidence = "Not available"
@@ -29,7 +44,7 @@ def build_analysis_pdf(analysis):
         (f"Image: {analysis.original_filename}", 10),
         (f"Uploaded: {analysis.created_at:%d %b %Y, %H:%M UTC}", 10),
         (f"File size: {analysis.file_size / (1024 * 1024):.2f} MB", 10),
-        (f"Classification: {analysis.get_status_display()}", 11),
+        (f"Classification: {'Genuine' if binary_classifier and analysis.status == 'original' else analysis.get_status_display()}", 11),
         ("", 10),
         (f"Model status: {model_status}", 10),
         (f"Confidence: {confidence}", 10),
@@ -44,6 +59,9 @@ def build_analysis_pdf(analysis):
         ])
     elif analysis.status == "inconclusive":
         lines.append(("The top class score did not meet its validation-selected threshold.", 10))
+    elif binary_classifier:
+        lines.append(("This binary result does not identify a forgery type or tampered pixels.", 10))
+        lines.append(("Its raw softmax score is not calibrated and is not a guarantee of correctness.", 10))
     else:
         lines.append(("Model confidence is not a guarantee of prediction correctness.", 10))
     content = ["BT\n48 746 Td\n"]
