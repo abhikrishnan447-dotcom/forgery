@@ -35,10 +35,6 @@ def parse_args():
     parser.add_argument("--workers", type=int, default=0)
     parser.add_argument("--seed", type=int, default=2147483647)
     parser.add_argument("--device", choices=("auto", "cpu", "cuda"), default="auto")
-    parser.add_argument(
-        "--classes", nargs="+", choices=CLASS_NAMES, default=list(CLASS_NAMES),
-        help="Classes to train. For the copy-move-only subset use: --classes original copy_move",
-    )
     return parser.parse_args()
 
 
@@ -50,20 +46,20 @@ def set_seed(seed):
         torch.cuda.manual_seed_all(seed)
 
 
-def _check_classes(rows, class_names):
+def _check_classes(rows):
     for split in ("train", "validation", "test"):
         present = set(class_counts(rows, split))
-        missing = [name for name in class_names if name not in present]
+        missing = [name for name in CLASS_NAMES if name not in present]
         if missing:
             raise ValueError(f"The {split} split is missing class(es): {', '.join(missing)}")
 
 
-def _class_weights(rows, device, class_names):
+def _class_weights(rows, device):
     counts = class_counts(rows, "train")
-    values = torch.tensor([counts.get(name, 0) for name in class_names], dtype=torch.float32, device=device)
+    values = torch.tensor([counts.get(name, 0) for name in CLASS_NAMES], dtype=torch.float32, device=device)
     if torch.any(values == 0):
         raise ValueError("Every class must have training examples.")
-    weights = values.sum() / (len(class_names) * values)
+    weights = values.sum() / (len(CLASS_NAMES) * values)
     return weights / weights.mean()
 
 
@@ -81,14 +77,9 @@ def main():
         raise SystemExit("epochs/batch-size must be positive and image-size must be at least 128.")
     if not 0 < args.minimum_precision < 1:
         raise SystemExit("minimum-precision must be between 0 and 1.")
-    class_names = tuple(args.classes)
-    if len(class_names) < 2 or len(set(class_names)) != len(class_names) or "original" not in class_names:
-        raise SystemExit("Choose at least two unique classes and include original.")
     set_seed(args.seed)
 
-    rows = [row for row in read_manifest(args.manifest) if row["label"] in class_names]
-    if not rows:
-        raise SystemExit("The manifest has no rows for the selected classes.")
+    rows = read_manifest(args.manifest)
     if any(row["split"] for row in rows) and not all(row["split"] for row in rows):
         raise SystemExit("Either every manifest row must have a split or none may have one.")
     if not any(row["split"] for row in rows):
@@ -98,24 +89,24 @@ def main():
         write_manifest(split_path, rows)
         print(f"Created source-group-safe split manifest at {split_path}")
     validate_group_splits(rows)
-    _check_classes(rows, class_names)
+    _check_classes(rows)
 
     if args.device == "cuda" and not torch.cuda.is_available():
         raise SystemExit("CUDA was requested but no CUDA-enabled PyTorch GPU is available.")
     device = torch.device("cuda" if args.device == "auto" and torch.cuda.is_available() else ("cpu" if args.device == "auto" else args.device))
-    train_data = ForensicsDataset.for_split(rows, args.data_root, "train", args.image_size, augment=True, class_names=class_names)
-    validation_data = ForensicsDataset.for_split(rows, args.data_root, "validation", args.image_size, class_names=class_names)
-    test_data = ForensicsDataset.for_split(rows, args.data_root, "test", args.image_size, class_names=class_names)
+    train_data = ForensicsDataset.for_split(rows, args.data_root, "train", args.image_size, augment=True)
+    validation_data = ForensicsDataset.for_split(rows, args.data_root, "validation", args.image_size)
+    test_data = ForensicsDataset.for_split(rows, args.data_root, "test", args.image_size)
     loader_options = {"num_workers": args.workers, "pin_memory": device.type == "cuda"}
     train_loader = DataLoader(train_data, batch_size=args.batch_size, shuffle=True, **loader_options)
     validation_loader = DataLoader(validation_data, batch_size=args.batch_size, shuffle=False, **loader_options)
     test_loader = DataLoader(test_data, batch_size=args.batch_size, shuffle=False, **loader_options)
 
-    model = MultiTaskForensicsNet(num_classes=len(class_names)).to(device)
+    model = MultiTaskForensicsNet().to(device)
     optimizer = torch.optim.AdamW(model.parameters(), lr=args.learning_rate, weight_decay=1e-4)
     scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=args.epochs)
     scaler = torch.amp.GradScaler("cuda", enabled=device.type == "cuda")
-    weights = _class_weights(rows, device, class_names)
+    weights = _class_weights(rows, device)
     args.output_dir.mkdir(parents=True, exist_ok=True)
     checkpoint_path = args.output_dir / "forgery_model.pt"
     best_score = float("-inf")
@@ -141,7 +132,7 @@ def main():
             sample_count += images.shape[0]
         scheduler.step()
 
-        validation = evaluate(model, validation_loader, device, thresholds=thresholds, class_names=class_names)
+        validation = evaluate(model, validation_loader, device, thresholds=thresholds)
         mask_threshold = choose_mask_threshold(validation)
         mask_f1 = validation["localization"][mask_threshold]["f1"]
         score = 0.5 * validation["macro_f1"] + 0.5 * mask_f1
@@ -156,7 +147,7 @@ def main():
             torch.save(
                 {
                     "architecture": "MultiTaskForensicsNet-v1",
-                    "class_names": list(class_names),
+                    "class_names": list(CLASS_NAMES),
                     "image_size": args.image_size,
                     "model_version": f"doctored-image-v1-epoch-{epoch}",
                     "state_dict": model.state_dict(),
@@ -166,11 +157,11 @@ def main():
 
     checkpoint = torch.load(checkpoint_path, map_location=device, weights_only=True)
     model.load_state_dict(checkpoint["state_dict"])
-    validation = evaluate(model, validation_loader, device, thresholds=thresholds, class_names=class_names)
+    validation = evaluate(model, validation_loader, device, thresholds=thresholds)
     temperature = fit_temperature(validation["logits"], validation["targets"])
     mask_threshold = choose_mask_threshold(validation)
     confidence_thresholds = choose_confidence_thresholds(
-        validation["logits"], validation["targets"], temperature, args.minimum_precision, class_names
+        validation["logits"], validation["targets"], temperature, args.minimum_precision
     )
     test_metrics = evaluate(
         model,
@@ -178,10 +169,9 @@ def main():
         device,
         thresholds=[mask_threshold],
         temperature=temperature,
-        class_names=class_names,
     )
     test_metrics["selective"] = selective_metrics(
-        test_metrics["logits"], test_metrics["targets"], temperature, confidence_thresholds, class_names
+        test_metrics["logits"], test_metrics["targets"], temperature, confidence_thresholds
     )
     checkpoint.update(
         {
@@ -202,7 +192,7 @@ def main():
         "validation_confidence_thresholds": confidence_thresholds,
         "minimum_precision_target": args.minimum_precision,
         "test": _json_metrics(test_metrics),
-        "classes": list(class_names),
+        "classes": list(CLASS_NAMES),
         "image_size": args.image_size,
         "training_examples": len(train_data),
         "validation_examples": len(validation_data),
